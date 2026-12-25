@@ -24,6 +24,6 @@ updated: 2026-12
 * [[Google Gems]]
 * [[NotebookLM]]
 * [[Протокол MCP]]
-
+* [[Dify]]
 ---
 Назад: [[00_MOC_Навигатор]]

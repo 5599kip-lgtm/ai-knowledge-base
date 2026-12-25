@@ -22,6 +22,10 @@ updated: 2026-12
 * [[Cursor]]
 * [[Windsurf]]
 * [[Нейроюристы РФ]]
-
+* [[Replit Agent]]
+* [[Lovable]]
+* [[Bolt.new]]
+* [[Claude Code]]
+* [[Aider]]
 ---
 Назад: [[00_MOC_Навигатор]]

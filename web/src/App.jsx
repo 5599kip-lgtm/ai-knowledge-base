@@ -65,6 +65,16 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (compareOpen) setCompareOpen(false);
+      else if (openedNode) setOpenedNode(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [compareOpen, openedNode]);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     fetch('./data/kb.json')

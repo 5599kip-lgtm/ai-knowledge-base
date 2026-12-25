@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -173,6 +173,23 @@ for (const doc of [...allDocs, ...projects]) {
   }
 }
 
+const seenIds = new Map();
+const allowedRf = new Set(['Без VPN', 'Нужен VPN', 'Локально / Open-Source', 'Зависит от региона / API']);
+for (const tool of tools) {
+  const tid = tool.meta.id;
+  if (tid) {
+    if (seenIds.has(tid)) warnings.push(`Duplicate id ${tid} in ${tool.file} and ${seenIds.get(tid)}`);
+    seenIds.set(tid, tool.file);
+  }
+  if (tool.meta.rf_access && !allowedRf.has(tool.meta.rf_access)) {
+    warnings.push(`Unknown rf_access "${tool.meta.rf_access}" in ${tool.file}`);
+  }
+  const taskSlugs = new Set(tasks.map((t) => t.slug));
+  for (const ts of Array.isArray(tool.meta.tasks) ? tool.meta.tasks : []) {
+    if (!taskSlugs.has(ts)) warnings.push(`Unknown task "${ts}" in ${tool.file}`);
+  }
+}
+
 const requiredToolFields = ['id', 'category', 'tool_type', 'domains', 'tasks', 'pricing', 'rf_access', 'updated'];
 for (const tool of tools) {
   for (const field of requiredToolFields) {
@@ -185,6 +202,14 @@ for (const tool of tools) {
 // Build AI_Encyclopedia_Full_RAG.md
 const indexPath = path.join(ROOT, 'INDEX.md');
 const indexContent = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8').trim() : '';
+
+// Убираем навигационный хвост и понижаем заголовки, чтобы не ломать иерархию RAG-файла
+function demote(text) {
+  return String(text || '')
+    .replace(/\r?\n---\r?\nНазад:[\s\S]*$/m, '')
+    .replace(/^(#{1,5})\s/gm, '#$1 ')
+    .replace(/^#{7,}\s/gm, '###### ');
+}
 
 const ragParts = [
   '# AI Encyclopedia — Full RAG Context',
@@ -199,15 +224,18 @@ const ragParts = [
   '',
   '# 1. Категории инструментов',
   '',
-  ...categories.flatMap((c) => [`## ${c.slug}`, '', c.body, '', '---', '']),
+  ...categories.flatMap((c) => [`## ${c.slug}`, '', demote(c.body), '', '---', '']),
   '# 2. Типовые задачи',
   '',
-  ...tasks.flatMap((t) => [`## ${t.slug}`, '', t.body, '', '---', '']),
-  '# 3. Карточки ИИ-инструментов',
+  ...tasks.flatMap((t) => [`## ${t.slug}`, '', demote(t.body), '', '---', '']),
+  '# 3. Проверенные кейсы и пайплайны (projects/)',
+  '',
+  ...projects.flatMap((p) => [`## [${p.id}] ${p.title}`, `- **Статус:** ${p.status} | **Инструменты:** ${p.toolsUsed.join(', ')}`, '', demote(p.body), '', '---', '']),
+  '# 4. Карточки ИИ-инструментов',
   '',
   ...tools
     .slice()
-    .sort((a, b) => String(a.meta.id || '').localeCompare(String(b.meta.id || '')))
+    .sort((a, b) => String(a.meta.id || '').localeCompare(String(b.meta.id || ''), 'en', { numeric: true }))
     .flatMap((t) => [
       `## [${t.meta.id || 'TOOL'}] ${t.slug}`,
       `- **Тип:** ${t.meta.tool_type || ''}`,
@@ -215,7 +243,7 @@ const ragParts = [
       `- **Доступ из РФ:** ${t.meta.rf_access || ''}`,
       `- **Тарифы:** ${t.meta.pricing || ''}`,
       '',
-      t.body,
+      demote(t.body),
       '',
       '---',
       '',
@@ -243,6 +271,8 @@ for (const cat of categories) {
     slug: cat.slug,
     label: cat.slug,
     kind: 'category',
+    catId: cat.meta.id || '',
+    level: cat.meta.level || '',
     title: cat.title,
     body: cat.body,
     sections: cat.sections,
@@ -263,7 +293,7 @@ for (const task of tasks) {
 
 const toolItems = tools
   .slice()
-  .sort((a, b) => String(a.meta.id || '').localeCompare(String(b.meta.id || '')))
+  .sort((a, b) => String(a.meta.id || '').localeCompare(String(b.meta.id || ''), 'en', { numeric: true }))
   .map((t) => {
     const primaryCat = cleanWikiText(t.meta.category);
     const secondaryCat = cleanWikiText(t.meta.secondary_category);
@@ -340,11 +370,9 @@ fs.writeFileSync(
         projects: projects.length,
       },
       facets,
-      nodes,
+      nodes: nodes.map((n) => (Object.keys(n.sections || {}).length ? { ...n, body: undefined } : n)),
       edges,
       tools: toolItems,
-      categories: categories.map((c) => ({ slug: c.slug, title: c.title, body: c.body, sections: c.sections })),
-      tasks: tasks.map((t) => ({ slug: t.slug, title: t.title, body: t.body, sections: t.sections })),
       projects: projects.map((p) => ({
         id: p.id,
         slug: p.slug,
