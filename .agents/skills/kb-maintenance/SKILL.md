@@ -1,8 +1,8 @@
----
+﻿---
 name: kb-maintenance
 description: >-
   Use when adding, updating, or auditing AI tool cards in vault/02_Tools/,
-  rebuilding AI_Encyclopedia_Full_RAG.md and web/src/data/kb.json, or archiving
+  rebuilding AI_Encyclopedia_Full_RAG.md and web/public/data/kb.json, or archiving
   solved pipelines into projects/.
 ---
 

@@ -5,7 +5,16 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const VAULT = path.join(ROOT, 'vault');
-const WEB_DATA_DIR = path.join(ROOT, 'web', 'src', 'data');
+const WEB_DATA_DIR = path.join(ROOT, 'web', 'public', 'data');
+const PROJECTS_DIR = path.join(ROOT, 'projects');
+
+function stripQuotes(s) {
+  const t = s.trim();
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
+    return t.slice(1, -1);
+  }
+  return t;
+}
 
 function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
@@ -13,11 +22,29 @@ function parseFrontmatter(content) {
   const rawYaml = match[1];
   const body = match[2];
   const meta = {};
+  let currentListKey = null;
   for (const line of rawYaml.split(/\r?\n/)) {
+    const listItem = line.match(/^\s+-\s+(.*)$/);
+    if (listItem && currentListKey) {
+      meta[currentListKey].push(stripQuotes(listItem[1]));
+      continue;
+    }
     const m = line.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
-    if (!m) continue;
+    if (!m) {
+      currentListKey = null;
+      continue;
+    }
     const key = m[1];
     let val = m[2].trim();
+    if (!val) {
+      meta[key] = [];
+      currentListKey = key;
+      continue;
+    }
+    currentListKey = null;
+    if (!val.startsWith('"') && !val.startsWith("'") && !val.startsWith('[')) {
+      val = val.replace(/\s+#.*$/, '').trim();
+    }
     if (val.startsWith('[') && val.endsWith(']')) {
       try {
         meta[key] = JSON.parse(val);
@@ -25,13 +52,11 @@ function parseFrontmatter(content) {
         meta[key] = val
           .slice(1, -1)
           .split(',')
-          .map((s) => s.trim().replace(/^["']|["']$/g, ''))
+          .map((s) => stripQuotes(s))
           .filter(Boolean);
       }
-    } else if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      meta[key] = val.slice(1, -1);
     } else {
-      meta[key] = val;
+      meta[key] = stripQuotes(val);
     }
   }
   return { meta, body };
@@ -100,12 +125,47 @@ const categories = readFolder('01_Categories', 'category');
 const tools = readFolder('02_Tools', 'tool');
 const tasks = readFolder('03_Tasks', 'task');
 
+function readProjects() {
+  if (!fs.existsSync(PROJECTS_DIR)) return [];
+  return fs
+    .readdirSync(PROJECTS_DIR)
+    .filter((f) => f.endsWith('.md') && !f.startsWith('_') && f.toLowerCase() !== 'readme.md')
+    .sort((a, b) => a.localeCompare(b, 'ru'))
+    .map((file) => {
+      const slug = file.replace(/\.md$/, '');
+      const raw = fs.readFileSync(path.join(PROJECTS_DIR, file), 'utf8');
+      const { meta, body } = parseFrontmatter(raw);
+      const title = meta.title || extractTitle(body, slug);
+      const sections = extractSections(body);
+      const links = extractWikiLinks(raw);
+      const toolsUsed = Array.isArray(meta.tools_used)
+        ? meta.tools_used.map((t) => cleanWikiText(t)).filter(Boolean)
+        : [];
+      return {
+        kind: 'project',
+        id: meta.id || slug,
+        slug,
+        file: `projects/${file}`,
+        title,
+        date: meta.date || '',
+        status: meta.status || 'draft',
+        toolsUsed,
+        tags: Array.isArray(meta.tags) ? meta.tags : [],
+        sections,
+        links,
+        body: body.trim(),
+      };
+    });
+}
+
+const projects = readProjects();
+
 const allDocs = [...systemNotes, ...categories, ...tools, ...tasks];
 const knownSlugs = new Set(allDocs.map((d) => d.slug));
 
 // Validate wiki-links and required tool metadata
 const warnings = [];
-for (const doc of allDocs) {
+for (const doc of [...allDocs, ...projects]) {
   for (const link of doc.links) {
     if (!knownSlugs.has(link)) {
       warnings.push(`Broken link [[${link}]] in ${doc.file}`);
@@ -277,6 +337,7 @@ fs.writeFileSync(
         tasks: tasks.length,
         tools: toolItems.length,
         edges: edges.length,
+        projects: projects.length,
       },
       facets,
       nodes,
@@ -284,6 +345,19 @@ fs.writeFileSync(
       tools: toolItems,
       categories: categories.map((c) => ({ slug: c.slug, title: c.title, body: c.body, sections: c.sections })),
       tasks: tasks.map((t) => ({ slug: t.slug, title: t.title, body: t.body, sections: t.sections })),
+      projects: projects.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        kind: 'project',
+        title: p.title,
+        label: p.title,
+        date: p.date,
+        status: p.status,
+        toolsUsed: p.toolsUsed,
+        tags: p.tags,
+        sections: p.sections,
+        body: p.body,
+      })),
     },
     null,
     2
@@ -291,7 +365,7 @@ fs.writeFileSync(
   'utf8'
 );
 
-console.log(`Built AI_Encyclopedia_Full_RAG.md and web/src/data/kb.json (${categories.length} categories, ${tasks.length} tasks, ${tools.length} tools, ${edges.length} edges).`);
+console.log(`Built AI_Encyclopedia_Full_RAG.md and web/public/data/kb.json (${categories.length} categories, ${tasks.length} tasks, ${tools.length} tools, ${projects.length} projects, ${edges.length} edges).`);
 if (warnings.length > 0) {
   console.warn('Validation warnings:\n - ' + warnings.join('\n - '));
   process.exitCode = 1;
