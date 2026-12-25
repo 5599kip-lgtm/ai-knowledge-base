@@ -21,3 +21,6 @@ updated: 2026-12
 * [[Julius AI]]
 * [[Metabase]]
 * [[Yandex DataLens]]
+
+---
+Назад: [[00_MOC_Навигатор]]
